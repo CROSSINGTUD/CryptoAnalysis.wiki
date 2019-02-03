@@ -76,6 +76,32 @@ in Method: byte[] of(java.io.InputStream)
 			at statement: r4 = virtualinvoke r2.<java.security.MessageDigest: byte[] digest()>()
 ```
 
+## 3. False positive in case of a crash between two rules
+
+```java
+private static String getSHA256(InputStream uri) throws IOException, NoSuchAlgorithmException
+    {
+        InputStream is = uri;
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+
+        DigestInputStream dis = new DigestInputStream(is, md);
+
+        while (dis.read() != -1) {
+            // we just drain the stream here to update the Message Digest
+        }
+        
+        md = dis.getMessageDigest();
+
+        StringBuilder sb = new StringBuilder(64); // SHA-256 is always 64 hex characters
+        for (byte b : md.digest())
+        {
+            sb.append(String.format("%02x", b));
+        }
+        return sb.toString();
+    }
+```
+In the sample code above, the two objects _DigestInputStream_ and _MessageDigest_ are used correctly and securely, but a **TypestateError** is shown. This is because the _MessageDigest_ object is initialized and the `digest()` call is done in the end. The error shows that a call `update()` must be done between the two previous calls. The call `update()` is in fact done internally by the call `read()` of object _DigestInputStream_, which updates the _MessageDigest_ every time an _InputStream_ is read. Since the two rules don't know about the existence of each other, they are in a way crashing with the **ORDER** section of one another and showing a False Positive.
+
 # False negatives
 
 A false negative is an issue that goes undetected. This happens when a rule violation exists, but our analyzer doesn't report any error.
